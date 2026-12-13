@@ -55,7 +55,18 @@ pub const SYSFS_PCI_DEVICES: &str = "/sys/bus/pci/devices";
 #[must_use]
 pub fn p2pmem_pool_mib(root: &std::path::Path, bdf: Option<&str>) -> u64 {
     let one = |dir: std::path::PathBuf| -> u64 {
-        std::fs::read_to_string(dir.join("p2pmem").join("size"))
+        let p2p = dir.join("p2pmem");
+        // Only a PUBLISHED pool is pinned VRAM no allocator sees (FN71c mounts `allocate` under the
+        // same test). A provider that registered a size but published nothing -- this box's stock
+        // 7.0 kernel with `amdgpu.pcie_p2p=Y` and no `amdgpu.p2pmem_mb` -- holds no pool, and
+        // billing its whole VRAM as a class refused every boot that could have run. An absent
+        // `published` file keeps FN71's older shape (size alone).
+        if let Ok(s) = std::fs::read_to_string(p2p.join("published")) {
+            if s.trim().parse::<u64>().ok() == Some(0) {
+                return 0;
+            }
+        }
+        std::fs::read_to_string(p2p.join("size"))
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
             .map_or(0, |b| b.div_ceil(1 << 20))
@@ -185,6 +196,19 @@ mod tests {
         assert_eq!(p2pmem_pool_mib(root, Some("0000:03:00.0")), 4);
         std::fs::write(root.join("0000:03:00.0/p2pmem/size"), "x").unwrap();
         assert_eq!(p2pmem_pool_mib(root, Some("0000:03:00.0")), 0);
+        // FN71b: one law -- a provider that registered a range and published nothing holds NO
+        // pool, whatever the card's size is (the sizes here are arbitrary: nothing in the reader
+        // knows a card)
+        let reg = root.join("0000:03:00.0");
+        std::fs::write(reg.join("p2pmem/size"), "4294967296").unwrap();
+        std::fs::write(reg.join("p2pmem/published"), "0\n").unwrap();
+        assert_eq!(p2pmem_pool_mib(root, Some("0000:03:00.0")), 0);
+        assert_eq!(p2pmem_pool_mib(root, None), 2_048); // the other device's pool still counts
+        std::fs::write(reg.join("p2pmem/published"), "1\n").unwrap();
+        assert_eq!(p2pmem_pool_mib(root, Some("0000:03:00.0")), 4_096);
+        std::fs::remove_file(reg.join("p2pmem/published")).unwrap();
+        // FN71's earlier shape (no `published` file): the size alone
+        assert_eq!(p2pmem_pool_mib(root, Some("0000:03:00.0")), 4_096);
         // both laws take it off their fence; no pool = the laws unchanged
         assert_eq!(
             Ledger::Lean.resolve_said(30_500, 1_024, 2_048),
