@@ -1538,6 +1538,7 @@ dependencies = [
  "libc",
  "rusqlite",
  "rust-embed",
+ "saber-hsa",
  "saber-test-scratch",
  "serde",
  "serde_json",

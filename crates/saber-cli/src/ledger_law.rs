@@ -45,44 +45,23 @@ pub const LEAN_FREE_MIB: u64 = 256;
 pub const P2PMEM_CLASS: &str = "kernel.p2pmem";
 
 /// Where the PCI devices live in sysfs (the host root; a container sees the same read-only tree).
-pub const SYSFS_PCI_DEVICES: &str = "/sys/bus/pci/devices";
+pub const SYSFS_PCI_DEVICES: &str = saber_hsa::p2p::SYSFS_PCI_DEVICES;
 
-/// FN71b: the kernel's P2PDMA pool a card, MiB (rounded up), read from `<root>/<bdf>/p2pmem/size`.
-/// The pool is pinned VRAM at boot that no allocator sees, so every device budget that counts the
-/// card's bytes must give it up. `bdf = None` = the largest pool over every device under `root`
-/// (the ledgers resolve before HIP opens, and `amdgpu.p2pmem_mb` sizes every dGPU's pool alike);
-/// 0 when absent, unreadable or 0 (a boot without the pool).
+/// FN71b: the kernel's P2PDMA pool a card, MiB (rounded up). The pool is pinned VRAM at boot that
+/// no allocator sees, so every device budget that counts the card's bytes must give it up.
+/// `bdf = None` = the largest pool over every device under `root` (the ledgers resolve before HIP
+/// opens, and `amdgpu.p2pmem_mb` sizes every dGPU's pool alike); 0 when absent, unreadable, or
+/// **registered but not published** (see [`saber_hsa::p2p`] for why `size` alone is not a pool).
 #[must_use]
 pub fn p2pmem_pool_mib(root: &std::path::Path, bdf: Option<&str>) -> u64 {
-    let one = |dir: std::path::PathBuf| -> u64 {
-        let p2p = dir.join("p2pmem");
-        // Only a PUBLISHED pool is pinned VRAM no allocator sees (FN71c mounts `allocate` under the
-        // same test). A provider that registered a size but published nothing -- this box's stock
-        // 7.0 kernel with `amdgpu.pcie_p2p=Y` and no `amdgpu.p2pmem_mb` -- holds no pool, and
-        // billing its whole VRAM as a class refused every boot that could have run. An absent
-        // `published` file keeps FN71's older shape (size alone).
-        if let Ok(s) = std::fs::read_to_string(p2p.join("published")) {
-            if s.trim().parse::<u64>().ok() == Some(0) {
-                return 0;
-            }
-        }
-        std::fs::read_to_string(p2p.join("size"))
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .map_or(0, |b| b.div_ceil(1 << 20))
-    };
-    match bdf {
-        Some(b) => one(root.join(b)),
-        None => std::fs::read_dir(root)
-            .map(|rd| rd.flatten().map(|e| one(e.path())).max().unwrap_or(0))
-            .unwrap_or(0),
-    }
+    saber_hsa::p2p::pool_mib(root, bdf)
 }
 
-/// FN71b: this box's pool a card ([`p2pmem_pool_mib`] over [`SYSFS_PCI_DEVICES`], the largest).
+/// FN71b: this box's pool a card -- [`p2pmem_pool_mib`] over [`SYSFS_PCI_DEVICES`], the largest
+/// (the ledgers resolve before HIP opens, and `amdgpu.p2pmem_mb` sizes every dGPU's pool alike).
 #[must_use]
 pub fn box_p2pmem_mib() -> u64 {
-    p2pmem_pool_mib(std::path::Path::new(SYSFS_PCI_DEVICES), None)
+    saber_hsa::p2p::box_pool_mib()
 }
 
 /// FN71b: `budget` less the pool, said at boot as the named class (`what` = the line's tag).
@@ -196,9 +175,9 @@ mod tests {
         assert_eq!(p2pmem_pool_mib(root, Some("0000:03:00.0")), 4);
         std::fs::write(root.join("0000:03:00.0/p2pmem/size"), "x").unwrap();
         assert_eq!(p2pmem_pool_mib(root, Some("0000:03:00.0")), 0);
-        // FN71b: one law -- a provider that registered a range and published nothing holds NO
-        // pool, whatever the card's size is (the sizes here are arbitrary: nothing in the reader
-        // knows a card)
+        // FN71b: one law, read by the ledger, the console and the launcher's mount rule -- a
+        // provider that registered a range and published nothing holds NO pool, whatever the
+        // card's size is (the sizes here are arbitrary: nothing in the reader knows a card)
         let reg = root.join("0000:03:00.0");
         std::fs::write(reg.join("p2pmem/size"), "4294967296").unwrap();
         std::fs::write(reg.join("p2pmem/published"), "0\n").unwrap();

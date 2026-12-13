@@ -27,6 +27,7 @@ use libloading::Library;
 
 pub mod lane;
 pub mod nvme;
+pub mod p2p;
 pub use lane::{EngineChoice, Engines, LaneCounts, SdmaLane};
 pub use nvme::{
     bdf_string, plan_pool_reads, pool_bo, pool_sysfs_dir, NvmeCounts, NvmeOptions, NvmeRoute,

@@ -434,22 +434,12 @@ impl Console {
         }
     }
 
-    /// The kernel's P2PDMA pool a card, MiB (the largest `p2pmem/size` under the DRM cards; 0
-    /// when there is none): the engine's ledger gives it up.
+    /// The kernel's P2PDMA pool a card, MiB (0 when there is none): the engine's ledger gives it
+    /// up, so the estimate bills the same bytes -- through the SAME reader ([`saber_hsa::p2p`]),
+    /// which is what keeps a registered-but-unpublished provider from reading as a pool.
     #[must_use]
     pub fn p2p_pool_mib(&self) -> u64 {
-        std::fs::read_dir(self.sys_root.join("sys/class/drm"))
-            .map(|rd| {
-                rd.flatten()
-                    .filter_map(|e| {
-                        std::fs::read_to_string(e.path().join("device/p2pmem/size")).ok()
-                    })
-                    .filter_map(|t| t.trim().parse::<u64>().ok())
-                    .map(|b| b.div_ceil(1 << 20))
-                    .max()
-                    .unwrap_or(0)
-            })
-            .unwrap_or(0)
+        saber_hsa::p2p::pool_mib(&self.sys_root.join("sys/bus/pci/devices"), None)
     }
 
     /// The supported GPUs in this machine's KFD topology (`sys_root`), `None` when the topology

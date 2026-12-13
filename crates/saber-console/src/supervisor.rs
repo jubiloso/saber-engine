@@ -607,9 +607,8 @@ fn p2p_mounts(repo: &std::path::Path) -> Vec<String> {
         // a repo without the helper would silently lose the host's P2PDMA pool
         // (820+ expert slots a rank): say so, once
         static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        let pools = std::fs::read_dir("/sys/bus/pci/devices")
-            .map(|d| d.flatten().any(|e| e.path().join("p2pmem/size").exists()))
-            .unwrap_or(false);
+        // the same reader the engine bills with: a registered-but-unpublished provider is no pool
+        let pools = saber_hsa::p2p::box_pool_mib() > 0;
         if pools && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
             eprintln!(
                 "saber ui: WARNING: {} is missing, so the engine gets NO P2PDMA pool mounts \

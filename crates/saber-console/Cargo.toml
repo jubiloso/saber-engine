@@ -7,6 +7,8 @@ rust-version.workspace = true
 description = "saber ui: the browser console that supervises the engine (config store, flag schema, supervisor, metrics)"
 
 [dependencies]
+# FN71b: the one P2PDMA-pool reader (the console's estimate bills the same class the engine does).
+saber-hsa = { path = "../saber-hsa" }
 anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
